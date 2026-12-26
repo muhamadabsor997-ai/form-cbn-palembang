@@ -924,24 +924,19 @@
       checkMark(x, 42, py, 22);
       if (sp) txt(x, sp === "1000" ? "1 Gbps" : sp + " Mbps", 152, py + 6, "700 17px Arial, sans-serif", INK);
     }
-    /* Baris Notes (di bawah Jadwal Pemasangan): nama promo terpilih
-       tertulis tebal di atas garis titik-titik, seperti contoh foto.
-       Bila promo dipilih, catatan Jenis harga pindah ke bawah baris
-       Notes agar tidak tumpang tindih. */
-    var noteParts = ["Jenis harga: " + jenisHarga()];
-    if (adv > 0) noteParts.push(advanceLabel(adv));
-    var promo = promoName();
-    if (promo){
+    /* Baris Notes (di bawah Jadwal Pemasangan): hanya nama promo
+       terpilih yang tertulis tebal di atas garis titik-titik,
+       seperti contoh foto. Catatan Jenis harga / Advance Payment
+       berwarna biru tidak dimunculkan di lembar formulir. */
+    var promoNm = promoName();
+    if (promoNm){
       var promoSize = 18;
       x.font = "700 " + promoSize + "px Arial, sans-serif";
-      while (x.measureText(promo).width > 518 && promoSize > 11){
+      while (x.measureText(promoNm).width > 518 && promoSize > 11){
         promoSize -= 0.5;
         x.font = "700 " + promoSize + "px Arial, sans-serif";
       }
-      txt(x, promo, 688, 1562, "700 " + promoSize + "px Arial, sans-serif", INK);
-      txt(x, noteParts.join("  \u2022  "), 688, 1592, "700 13px Arial, sans-serif", BLUE);
-    } else {
-      txt(x, noteParts.join("  \u2022  "), 688, 1560, "700 14px Arial, sans-serif", BLUE);
+      txt(x, promoNm, 688, 1562, "700 " + promoSize + "px Arial, sans-serif", INK);
     }
 
     /* Layanan tambahan */
