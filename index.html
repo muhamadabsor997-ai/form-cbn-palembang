@@ -62,6 +62,7 @@
   @media (max-width:520px){.grid2{grid-template-columns:1fr}}
 
   .radio-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .radio-col{display:grid;grid-template-columns:1fr;gap:10px}
   .radio-row.three{grid-template-columns:repeat(3,1fr)}
   @media (max-width:520px){.radio-row.three{grid-template-columns:1fr 1fr 1fr;gap:8px}.radio-row.three .pick{padding:10px;font-size:13.5px}}
   .pick{display:flex;align-items:center;gap:10px;border:1.5px solid var(--line);background:var(--field);
@@ -313,7 +314,21 @@
       </section>
 
       <section class="card">
-        <h2><span class="num">7</span> Tanda Tangan Sales SPV</h2>
+        <h2><span class="num">7</span> Promo Name</h2>
+        <p class="sub">Pilih nama promo — otomatis tertulis tebal di baris “Notes” pada lembar formulir, di bawah Jadwal Pemasangan, seperti pada contoh foto.</p>
+        <label class="flabel">Nama promo</label>
+        <div class="radio-col">
+          <label class="pick"><input type="radio" name="promo" value="" checked /> Tanpa promo</label>
+          <label class="pick"><input type="radio" name="promo" value="Promo Loyalty Akhir Tahun 2026 - Discount 6 Months" /> Promo Loyalty Akhir Tahun 2026 - Discount 6 Months</label>
+          <label class="pick"><input type="radio" name="promo" value="Regular Promo July 2026 - NAB" /> Regular Promo July 2026 - NAB</label>
+          <label class="pick"><input type="radio" name="promo" value="Regular Promo July 2026 - Bill in Advance Pay 5 Get 6 - NAB" /> Regular Promo July 2026 - Bill in Advance Pay 5 Get 6 - NAB</label>
+          <label class="pick"><input type="radio" name="promo" value="Regular Promo July 2026 - Bill in Advance Pay 9 Get 12 - NAB" /> Regular Promo July 2026 - Bill in Advance Pay 9 Get 12 - NAB</label>
+        </div>
+        <div class="hint">Baris Notes di lembar form hanya terisi bila salah satu promo di atas dipilih.</div>
+      </section>
+
+      <section class="card">
+        <h2><span class="num">8</span> Tanda Tangan Sales SPV</h2>
         <p class="sub">Gambar tanda tangan sales SPV (supervisor) pakai jari di kotaknya — hasilnya langsung pas di kolom “Tanda tangan sales SPV” di lembar form.</p>
         <label class="flabel">Tanda tangan sales SPV</label>
         <canvas class="sig" id="sigSpv" width="880" height="340"></canvas>
@@ -326,7 +341,7 @@
       </section>
 
       <section class="card">
-        <h2><span class="num">8</span> Deskripsi</h2>
+        <h2><span class="num">9</span> Deskripsi</h2>
         <p class="sub">Nama, tanggal lahir, NIK, alamat, nomor HP, email, dan HID (di menu 2 Alamat Pemasangan) otomatis dari data di atas; CAE otomatis dari nama sales di menu 5. Susunannya terbentuk di pratinjau bawah dan dipakai persis untuk teks salinan + WhatsApp.</p>
         <label class="flabel">Deskripsi (pratinjau)</label>
         <pre class="desc" id="descPreview"></pre>
@@ -446,6 +461,7 @@
   function pkgSet(){ return isPro() ? PRO_PKGS : (isSafe() ? SAFE_PKGS : FIBER_PKGS); }
   function speedList(){ return isPro() ? PRO_SPEEDS : (isSafe() ? SAFE_SPEEDS : FIBER_SPEEDS); }
   function jenisHarga(){ return radioVal("harga") || "Promo"; }
+  function promoName(){ return radioVal("promo"); }
   function selectedSpeed(){ return radioVal("paket"); }
   function curPkg(){
     var sp = radioVal("paket");
@@ -908,9 +924,25 @@
       checkMark(x, 42, py, 22);
       if (sp) txt(x, sp === "1000" ? "1 Gbps" : sp + " Mbps", 152, py + 6, "700 17px Arial, sans-serif", INK);
     }
+    /* Baris Notes (di bawah Jadwal Pemasangan): nama promo terpilih
+       tertulis tebal di atas garis titik-titik, seperti contoh foto.
+       Bila promo dipilih, catatan Jenis harga pindah ke bawah baris
+       Notes agar tidak tumpang tindih. */
     var noteParts = ["Jenis harga: " + jenisHarga()];
     if (adv > 0) noteParts.push(advanceLabel(adv));
-    txt(x, noteParts.join("  \u2022  "), 688, 1560, "700 14px Arial, sans-serif", BLUE);
+    var promo = promoName();
+    if (promo){
+      var promoSize = 18;
+      x.font = "700 " + promoSize + "px Arial, sans-serif";
+      while (x.measureText(promo).width > 518 && promoSize > 11){
+        promoSize -= 0.5;
+        x.font = "700 " + promoSize + "px Arial, sans-serif";
+      }
+      txt(x, promo, 688, 1562, "700 " + promoSize + "px Arial, sans-serif", INK);
+      txt(x, noteParts.join("  \u2022  "), 688, 1592, "700 13px Arial, sans-serif", BLUE);
+    } else {
+      txt(x, noteParts.join("  \u2022  "), 688, 1560, "700 14px Arial, sans-serif", BLUE);
+    }
 
     /* Layanan tambahan */
     if (hasTv){
@@ -1101,7 +1133,7 @@
     TEXT_FIELDS.forEach(function(id){ $(id).value = ""; });
     $("fTglSetuju").value = todayISO();
     setRadio("jk", "__none__"); setRadio("status", "__none__");
-    setRadio("layanan", "CBN Fiber"); setRadio("harga", "Promo"); setRadio("advance", "0");
+    setRadio("layanan", "CBN Fiber"); setRadio("harga", "Promo"); setRadio("advance", "0"); setRadio("promo", "");
     buildSpeedCards(); setRadio("paket", "20");
     document.querySelectorAll(".addon").forEach(function(c, i){ c.checked = (i === 0); });
     $("fStb").checked = false;
@@ -1221,7 +1253,7 @@
   TEXT_FIELDS.forEach(function(id){ if ($(id)) $(id).value = ""; });
   $("fTglSetuju").value = todayISO();
   setRadio("jk", "__none__"); setRadio("status", "__none__");
-  setRadio("layanan", "CBN Fiber"); setRadio("harga", "Promo"); setRadio("advance", "0");
+  setRadio("layanan", "CBN Fiber"); setRadio("harga", "Promo"); setRadio("advance", "0"); setRadio("promo", "");
   buildSpeedCards(); setRadio("paket", speedList()[0]);
   document.querySelectorAll(".addon").forEach(function(c, i){ c.checked = (i === 0); });
   $("fStb").checked = false;
