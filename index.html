@@ -313,7 +313,20 @@
       </section>
 
       <section class="card">
-        <h2><span class="num">7</span> Deskripsi</h2>
+        <h2><span class="num">7</span> Tanda Tangan Sales SPV</h2>
+        <p class="sub">Gambar tanda tangan sales SPV (supervisor) pakai jari di kotaknya — hasilnya langsung pas di kolom “Tanda tangan sales SPV” di lembar form.</p>
+        <label class="flabel">Tanda tangan sales SPV</label>
+        <canvas class="sig" id="sigSpv" width="880" height="340"></canvas>
+        <div class="sig-actions">
+          <span class="hint">Tanda tangan sales SPV, tampil kecil &amp; hitam pekat di kolom sales SPV di atas nama SPV.</span>
+          <button type="button" class="btn ghost small" id="clearSigSpv">Hapus</button>
+        </div>
+        <label class="flabel" for="fSpv">Nama sales SPV</label>
+        <input type="text" id="fSpv" placeholder="Diisi sales SPV" />
+      </section>
+
+      <section class="card">
+        <h2><span class="num">8</span> Deskripsi</h2>
         <p class="sub">Nama, tanggal lahir, NIK, alamat, nomor HP, email, dan HID (di menu 2 Alamat Pemasangan) otomatis dari data di atas; CAE otomatis dari nama sales di menu 5. Susunannya terbentuk di pratinjau bawah dan dipakai persis untuk teks salinan + WhatsApp.</p>
         <label class="flabel">Deskripsi (pratinjau)</label>
         <pre class="desc" id="descPreview"></pre>
@@ -654,8 +667,8 @@
   }
 
   /* ---------- Tanda tangan ---------- */
-  var sigData = { sales: "", cust: "" };
-  var sigImgs = { sales: null, cust: null };
+  var sigData = { sales: "", cust: "", spv: "" };
+  var sigImgs = { sales: null, cust: null, spv: null };
   function trimSig(img){
     var w = img.naturalWidth, h = img.naturalHeight;
     if (!w || !h) return img;
@@ -726,8 +739,10 @@
   }
   var sigSales = setupSig("sigSales", "sales");
   var sigCust = setupSig("sigCust", "cust");
+  var sigSpv = setupSig("sigSpv", "spv");
   $("clearSigSales").addEventListener("click", function(){ sigSales.clear(); toast("Tanda tangan sales dihapus."); });
   $("clearSigCust").addEventListener("click", function(){ sigCust.clear(); toast("Tanda tangan pelanggan dihapus."); });
+  $("clearSigSpv").addEventListener("click", function(){ sigSpv.clear(); toast("Tanda tangan sales SPV dihapus."); });
 
 
   /* ============================================================
@@ -927,8 +942,10 @@
     txt(x, fmtDateLong(val("fTglSetuju")), 152, 1605, "700 16px Arial, sans-serif", INK);
     drawSig(x, sigImgs.cust, 153, 1660, 230, 88);
     drawSig(x, sigImgs.sales, 532, 1660, 230, 88);
+    drawSig(x, sigImgs.spv, 892, 1660, 230, 88);
     if (val("fNama")) txt(x, val("fNama").toUpperCase(), 153, 1688, "italic 700 14px Arial, sans-serif", INK, "center");
     if (val("fSales")) txt(x, val("fSales"), 532, 1688, "italic 700 14px Arial, sans-serif", INK, "center");
+    if (val("fSpv")) txt(x, val("fSpv"), 892, 1688, "italic 700 14px Arial, sans-serif", INK, "center");
   }
 
   function drawSheet2(){
@@ -1076,7 +1093,7 @@
     } else fail();
   });
 
-  var TEXT_FIELDS = ["fNama","fTempat","fTgl","fNik","fTelpRumah","fHp","fAlamat","fEmail","fHid","fAddonLain","fSales","fTglSetuju"];
+  var TEXT_FIELDS = ["fNama","fTempat","fTgl","fNik","fTelpRumah","fHp","fAlamat","fEmail","fHid","fAddonLain","fSales","fSpv","fTglSetuju"];
   $("btnReset").addEventListener("click", function(){ $("resetModal").classList.add("open"); });
   $("resetCancel").addEventListener("click", function(){ $("resetModal").classList.remove("open"); });
   $("resetModal").addEventListener("click", function(e){ if (e.target === this) this.classList.remove("open"); });
@@ -1088,7 +1105,7 @@
     buildSpeedCards(); setRadio("paket", "20");
     document.querySelectorAll(".addon").forEach(function(c, i){ c.checked = (i === 0); });
     $("fStb").checked = false;
-    sigSales.clear(); sigCust.clear();
+    sigSales.clear(); sigCust.clear(); sigSpv.clear();
     document.querySelectorAll(".err").forEach(function(e){ e.style.display = "none"; });
     $("resetModal").classList.remove("open");
     render();
