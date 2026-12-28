@@ -1296,12 +1296,22 @@
   });
 
 
+
   /* ---------- OCR Foto KTP di browser (Tesseract.js) ---------- */
   function titleCaseKtp(s){
     return s.toLowerCase().replace(/\b[a-z]/g, function(c){ return c.toUpperCase(); });
   }
   function cleanKtpValue(s){
     return String(s || "").replace(/^[\s:;|]+/, "").replace(/[\s:;|]+$/, "").trim();
+  }
+  var KTP_LABEL_WORDS = /TEMPAT|TGL|LAHIR|JENIS|KELAMIN|ALAMAT|AGAMA|PEKERJAAN|KEWARGANEGARAAN|BERLAKU|PERKAWINAN|GOL\.? DARAH|PROVINSI|KABUPATEN|\bNIK\b|\bNAMA\b|\bRT\b|\bRW\b|\bKEL\b|DESA|KECAMATAN/;
+  function validNikKtp(nik){
+    if (!/^\d{16}$/.test(nik)) return false;
+    var prov = parseInt(nik.substr(0, 2), 10);
+    var dd = parseInt(nik.substr(6, 2), 10);
+    if (dd > 40) dd -= 40;
+    var mm = parseInt(nik.substr(8, 2), 10);
+    return prov >= 11 && prov <= 94 && dd >= 1 && dd <= 31 && mm >= 1 && mm <= 12;
   }
   function parseKtpText(raw){
     var text = String(raw || "").replace(/\r/g, "\n");
@@ -1310,11 +1320,23 @@
     var upper = lines.map(function(l){ return l.toUpperCase(); });
     var out = {};
 
-    // NIK: 16 digit berurutan (boleh terpisah spasi/titik/strip)
-    var nikMatch = text.replace(/[Oo]/g, "0").match(/(?:\d[\s.\-]?){15}\d/);
-    if (nikMatch){
-      var nik = nikMatch[0].replace(/\D/g, "");
-      if (nik.length === 16) out.nik = nik;
+    // NIK: cari kandidat 16 digit, toleran huruf mirip angka (O,I,l,S,B)
+    var digitText = text.replace(/[OoQ]/g, "0").replace(/[Il|]/g, "1")
+      .replace(/S/g, "5").replace(/B/g, "8");
+    var candidates = digitText.match(/(?:\d[\s.\-]?){15}\d/g) || [];
+    for (var c = 0; c < candidates.length; c++){
+      var cand = candidates[c].replace(/\D/g, "");
+      if (validNikKtp(cand)){ out.nik = cand; break; }
+    }
+    if (!out.nik){
+      // Cadangan: baris berlabel NIK, ambil semua digitnya
+      for (var n = 0; n < upper.length; n++){
+        if (/NIK/.test(upper[n])){
+          var d = upper[n].replace(/[OoQ]/g, "0").replace(/[Il|]/g, "1").replace(/\D/g, "");
+          if (d.length >= 16 && validNikKtp(d.substr(0, 16))) out.nik = d.substr(0, 16);
+          break;
+        }
+      }
     }
 
     function valueAfter(labelRe, stripRe){
@@ -1331,10 +1353,29 @@
       }
       return "";
     }
+    function cleanNama(s){
+      return String(s || "").replace(/[^A-Za-z .']/g, " ").replace(/\s+/g, " ").trim();
+    }
+    function namaValid(s){
+      return s.length >= 3 && !KTP_LABEL_WORDS.test(s.toUpperCase());
+    }
 
-    var nama = valueAfter(/\bNAMA\b/, /^\s*NAMA\b/i);
-    nama = nama.replace(/[^A-Za-z .']/g, " ").replace(/\s+/g, " ").trim();
-    if (nama.length >= 3) out.nama = titleCaseKtp(nama);
+    var nama = cleanNama(valueAfter(/\bNAMA\b/, /^\s*NAMA\b/i));
+    if (!namaValid(nama)){
+      // Cadangan: baris di antara baris NIK dan baris Tempat/Tgl Lahir
+      var nikIdx = -1, ttlIdx = -1;
+      upper.forEach(function(l, i){
+        if (nikIdx < 0 && /NIK/.test(l)) nikIdx = i;
+        if (ttlIdx < 0 && /LAHIR/.test(l)) ttlIdx = i;
+      });
+      if (nikIdx >= 0 && ttlIdx > nikIdx){
+        for (var k = nikIdx + 1; k < ttlIdx; k++){
+          var candNama = cleanNama(lines[k].replace(/^[^:]*:/, ""));
+          if (namaValid(candNama)){ nama = candNama; break; }
+        }
+      }
+    }
+    if (namaValid(nama)) out.nama = titleCaseKtp(nama);
 
     // Tempat & tanggal lahir: KOTA, DD-MM-YYYY
     var ttlRe = /([A-Za-z .]{3,30})[, ]+(\d{2})[-.\/](\d{2})[-.\/](\d{4})/;
@@ -1342,13 +1383,12 @@
       var m = lines[j].match(ttlRe);
       if (m && !/BERLAKU|HINGGA/.test(upper[j])){
         var tempat = m[1].replace(/.*(?:LAHIR|:)/i, "").trim();
-        if (tempat.length >= 3) out.tempat = titleCaseKtp(tempat);
+        if (tempat.length >= 3 && !KTP_LABEL_WORDS.test(tempat.toUpperCase())) out.tempat = titleCaseKtp(tempat);
         out.tgl = m[2] + "-" + m[3] + "-" + m[4];
         break;
       }
     }
     if (!out.tgl && out.nik){
-      // Cadangan dari NIK: digit 7-12 = DDMMYY (perempuan hari +40)
       var dd = parseInt(out.nik.substr(6, 2), 10);
       if (dd > 40) dd -= 40;
       var mm = out.nik.substr(8, 2), yy = parseInt(out.nik.substr(10, 2), 10);
@@ -1366,17 +1406,69 @@
     else if (out.nik && parseInt(out.nik.substr(6, 2), 10) > 40) out.jk = "Wanita";
 
     var alamat = valueAfter(/\bALAMAT\b/, /^\s*ALAMAT\b/i);
+    if (!alamat || KTP_LABEL_WORDS.test(alamat.toUpperCase())){
+      // Cadangan: baris-baris antara label Alamat dan RT/RW
+      var aIdx = -1, rIdx = -1;
+      upper.forEach(function(l, i){
+        if (aIdx < 0 && /ALAMAT/.test(l)) aIdx = i;
+        if (rIdx < 0 && /RT\s*\/?\s*RW/.test(l)) rIdx = i;
+      });
+      if (aIdx >= 0){
+        var seg = [];
+        var first = cleanKtpValue(lines[aIdx].replace(/^\s*ALAMAT\b/i, "").replace(/^[^:]*:/, ""));
+        if (first && !KTP_LABEL_WORDS.test(first.toUpperCase())) seg.push(first);
+        var end = rIdx > aIdx ? rIdx : Math.min(lines.length, aIdx + 3);
+        for (var a = aIdx + 1; a < end; a++){
+          if (!KTP_LABEL_WORDS.test(upper[a])) seg.push(lines[a]);
+        }
+        alamat = seg.join(" ");
+      }
+    }
+    if (alamat && !KTP_LABEL_WORDS.test(alamat.toUpperCase())){
+      // Sambung baris lanjutan alamat (baris kedua dst.) sampai RT/RW
+      var aIdx2 = -1, rIdx2 = -1;
+      upper.forEach(function(l, i){
+        if (aIdx2 < 0 && /ALAMAT/.test(l)) aIdx2 = i;
+        if (rIdx2 < 0 && /RT\s*\/?\s*RW/.test(l)) rIdx2 = i;
+      });
+      if (aIdx2 >= 0 && rIdx2 > aIdx2 + 1){
+        for (var b = aIdx2 + 1; b < rIdx2; b++){
+          if (!KTP_LABEL_WORDS.test(upper[b]) && alamat.toUpperCase().indexOf(upper[b]) < 0){
+            alamat += " " + lines[b];
+          }
+        }
+      }
+    }
     var rtrw = valueAfter(/RT\s*[\/]?\s*RW/, /^\s*RT\s*[\/]?\s*RW/i);
     var kel = valueAfter(/KEL\s*[\/]?\s*DESA|KELURAHAN/, /^\s*(KEL\s*[\/]?\s*DESA|KELURAHAN)\b/i);
     var kec = valueAfter(/KECAMATAN/, /^\s*KECAMATAN\b/i);
     var parts = [];
     if (alamat && !/^(RT|RW|KEL|KEC)/i.test(alamat)) parts.push(titleCaseKtp(alamat.replace(/[^A-Za-z0-9 .,\/-]/g, " ").replace(/\s+/g, " ").trim()));
     if (rtrw && /\d/.test(rtrw)) parts.push("RT/RW " + rtrw.replace(/[^0-9\/]/g, ""));
-    if (kel) parts.push("Kel. " + titleCaseKtp(kel.replace(/[^A-Za-z .]/g, " ").trim()));
-    if (kec) parts.push("Kec. " + titleCaseKtp(kec.replace(/[^A-Za-z .]/g, " ").trim()));
+    if (kel && !KTP_LABEL_WORDS.test(kel.toUpperCase())) parts.push("Kel. " + titleCaseKtp(kel.replace(/[^A-Za-z .]/g, " ").trim()));
+    if (kec && !KTP_LABEL_WORDS.test(kec.toUpperCase())) parts.push("Kec. " + titleCaseKtp(kec.replace(/[^A-Za-z .]/g, " ").trim()));
     if (parts.length) out.alamat = parts.filter(Boolean).join(", ");
 
     return out;
+  }
+  function mergeKtpResults(results){
+    var merged = {};
+    var keys = ["nik", "nama", "tempat", "tgl", "jk", "alamat"];
+    keys.forEach(function(key){
+      var best = "";
+      results.forEach(function(r){
+        var v = r[key] || "";
+        if (!v) return;
+        if (key === "nik" && validNikKtp(v) && !validNikKtp(best)) best = v;
+        else if (key === "alamat" && v.length > best.length) best = v;
+        else if (!best) best = v;
+      });
+      if (best) merged[key] = best;
+    });
+    // Tanggal dari NIK hanya dipakai bila tidak ada tanggal terbaca langsung
+    var tglLangsung = results.some(function(r){ return r.tgl && !r.tglDariNik; });
+    if (merged.tgl && !tglLangsung) merged.tglDariNik = true;
+    return merged;
   }
 
   var ktpObjectUrl = null;
@@ -1396,26 +1488,57 @@
       document.head.appendChild(s);
     });
   }
-  function preprocessKtp(file){
+  function preprocessKtpVariants(file){
     return new Promise(function(resolve, reject){
       var url = URL.createObjectURL(file);
       var img = new Image();
       img.onload = function(){
-        var scale = Math.min(1, 1800 / img.naturalWidth);
+        var scale = Math.min(2, 2400 / img.naturalWidth);
         var w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
-        var cv = document.createElement("canvas");
-        cv.width = w; cv.height = h;
-        var ctx = cv.getContext("2d");
-        ctx.drawImage(img, 0, 0, w, h);
-        var data = ctx.getImageData(0, 0, w, h), px = data.data;
+        function makeCanvas(){ var cv = document.createElement("canvas"); cv.width = w; cv.height = h; return cv; }
+        var orig = makeCanvas();
+        orig.getContext("2d").drawImage(img, 0, 0, w, h);
+        var gray = makeCanvas(), gctx = gray.getContext("2d");
+        gctx.drawImage(img, 0, 0, w, h);
+        var data = gctx.getImageData(0, 0, w, h), px = data.data;
+        var hist = new Array(256).fill(0);
         for (var i = 0; i < px.length; i += 4){
-          var g = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-          g = Math.max(0, Math.min(255, (g - 128) * 1.35 + 128));
+          var g = Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+          hist[g]++;
           px[i] = px[i + 1] = px[i + 2] = g;
         }
-        ctx.putImageData(data, 0, 0);
+        gctx.putImageData(data, 0, 0);
+        // Ambang Otsu untuk varian hitam-putih
+        var total = w * h, sum = 0;
+        for (var t = 0; t < 256; t++) sum += t * hist[t];
+        var sumB = 0, wB = 0, maxVar = 0, threshold = 140;
+        for (var t2 = 0; t2 < 256; t2++){
+          wB += hist[t2];
+          if (!wB) continue;
+          var wF = total - wB;
+          if (!wF) break;
+          sumB += t2 * hist[t2];
+          var mB = sumB / wB, mF = (sum - sumB) / wF;
+          var between = wB * wF * (mB - mF) * (mB - mF);
+          if (between > maxVar){ maxVar = between; threshold = t2; }
+        }
+        var bin = makeCanvas(), bctx = bin.getContext("2d");
+        bctx.drawImage(gray, 0, 0);
+        var bdata = bctx.getImageData(0, 0, w, h), bpx = bdata.data;
+        for (var j = 0; j < bpx.length; j += 4){
+          var v = bpx[j] > threshold ? 255 : 0;
+          bpx[j] = bpx[j + 1] = bpx[j + 2] = v;
+        }
+        bctx.putImageData(bdata, 0, 0);
+        // Kontras pada varian abu-abu
+        var cdata = gctx.getImageData(0, 0, w, h), cpx = cdata.data;
+        for (var k = 0; k < cpx.length; k += 4){
+          var cg = Math.max(0, Math.min(255, (cpx[k] - 128) * 1.4 + 128));
+          cpx[k] = cpx[k + 1] = cpx[k + 2] = cg;
+        }
+        gctx.putImageData(cdata, 0, 0);
         URL.revokeObjectURL(url);
-        resolve(cv);
+        resolve([gray, bin, orig]);
       };
       img.onerror = function(){ URL.revokeObjectURL(url); reject(new Error("foto tidak bisa dibuka")); };
       img.src = url;
@@ -1448,23 +1571,37 @@
     btn.disabled = true;
     btn.textContent = "⏳ Membaca foto KTP…";
     setKtpStatus("Menyiapkan pembaca KTP… pertama kali perlu internet untuk memuat mesin OCR.");
+    var passNo = 0, passTotal = 3;
     var opts = {
       workerPath: "https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js",
       corePath: "https://unpkg.com/tesseract.js-core@5.1.1",
       langPath: "https://tessdata.projectnaptha.com/4.0.0",
+      tessedit_pageseg_mode: "6",
+      preserve_interword_spaces: "1",
       logger: function(m){
         if (m.status === "recognizing text"){
-          setKtpStatus("Membaca foto KTP… " + Math.round((m.progress || 0) * 100) + "%");
+          setKtpStatus("Membaca foto KTP tahap " + passNo + " dari " + passTotal + "… " + Math.round((m.progress || 0) * 100) + "%");
         }
       }
     };
-    Promise.all([loadTesseract(), preprocessKtp(file)]).then(function(res){
-      var Tesseract = res[0], canvas = res[1];
-      setKtpStatus("Membaca foto KTP… 0%");
-      return Tesseract.recognize(canvas, "ind+eng", opts)
-        .catch(function(){ return Tesseract.recognize(canvas, "eng", opts); });
-    }).then(function(result){
-      var parsed = parseKtpText(result.data.text);
+    Promise.all([loadTesseract(), preprocessKtpVariants(file)]).then(function(res){
+      var Tesseract = res[0], variants = res[1];
+      passTotal = variants.length;
+      var results = [];
+      var chain = Promise.resolve();
+      variants.forEach(function(canvas, idx){
+        chain = chain.then(function(){
+          passNo = idx + 1;
+          setKtpStatus("Membaca foto KTP tahap " + passNo + " dari " + passTotal + "… 0%");
+          return Tesseract.recognize(canvas, "ind+eng", opts)
+            .catch(function(){ return Tesseract.recognize(canvas, "eng", opts); })
+            .then(function(result){ results.push(parseKtpText(result.data.text)); })
+            .catch(function(){ /* tahap gagal, lanjut tahap berikutnya */ });
+        });
+      });
+      return chain.then(function(){ return results; });
+    }).then(function(results){
+      var parsed = mergeKtpResults(results);
       var filled = applyKtpResult(parsed);
       if (filled.length){
         setKtpStatus("✅ Terbaca: <b>" + filled.join(", ") + "</b>. Field berwarna kuning hasil bacaan otomatis — <b>periksa dan betulkan bila ada yang salah</b> sebelum kirim. Alamat pemasangan sesuaikan bila berbeda dari alamat KTP.");
