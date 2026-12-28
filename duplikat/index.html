@@ -202,9 +202,9 @@
           </div>
         </div>
 
-        <label class="flabel" for="fNik">Nomor identitas (KTP) <span class="req">*</span></label>
-        <input type="tel" id="fNik" inputmode="numeric" maxlength="16" placeholder="16 digit nomor KTP" />
-        <div class="err" data-err="fNik">Nomor KTP harus 16 digit angka.</div>
+        <label class="flabel" for="fNik">NIK <span class="req">*</span></label>
+        <input type="tel" id="fNik" inputmode="numeric" maxlength="16" placeholder="16 digit NIK" />
+        <div class="err" data-err="fNik">NIK harus 16 digit angka.</div>
 
         <label class="flabel">Jenis kelamin <span class="req">*</span></label>
         <div class="radio-row">
@@ -1298,6 +1298,7 @@
 
 
 
+
   /* ---------- OCR Foto KTP di browser (Tesseract.js) ---------- */
   function titleCaseKtp(s){
     return s.toLowerCase().replace(/\b[a-z]/g, function(c){ return c.toUpperCase(); });
@@ -1600,38 +1601,44 @@
       workerPath: "https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js",
       corePath: "https://unpkg.com/tesseract.js-core@5.1.1",
       langPath: "https://tessdata.projectnaptha.com/4.0.0",
-      tessedit_pageseg_mode: "6",
-      preserve_interword_spaces: "1",
       logger: function(m){
         if (m.status === "recognizing text"){
-          setKtpStatus("Membaca foto KTP tahap " + passNo + " dari " + passTotal + "… " + Math.round((m.progress || 0) * 100) + "%");
+          setKtpStatus("Membaca foto KTP tahap " + passNo + " dari maks. " + passTotal + "… " + Math.round((m.progress || 0) * 100) + "%");
         }
       }
     };
+    function lengkap(r){
+      return r.nama && r.tempat && r.tgl && r.nik && r.jk && r.alamat;
+    }
     Promise.all([loadTesseract(), preprocessKtpVariants(file)]).then(function(res){
       var Tesseract = res[0], variants = res[1];
       passTotal = variants.length;
-      var results = [];
-      var chain = Promise.resolve();
-      variants.forEach(function(canvas, idx){
-        chain = chain.then(function(){
-          passNo = idx + 1;
-          setKtpStatus("Membaca foto KTP tahap " + passNo + " dari " + passTotal + "… 0%");
-          var passOpts = opts;
-          if (idx === variants.length - 1){
-            // Tahap terakhir khusus NIK: hanya digit, area atas kartu
-            passOpts = Object.assign({}, opts, {
-              tessedit_pageseg_mode: "11",
-              tessedit_char_whitelist: "0123456789"
-            });
-          }
-          return Tesseract.recognize(canvas, "ind+eng", passOpts)
-            .catch(function(){ return Tesseract.recognize(canvas, "eng", passOpts); })
-            .then(function(result){ results.push(parseKtpText(result.data.text)); })
-            .catch(function(){ /* tahap gagal, lanjut tahap berikutnya */ });
+      // Satu worker untuk semua tahap: mesin OCR hanya dimuat sekali.
+      return Tesseract.createWorker("eng", 1, opts).then(function(worker){
+        var results = [];
+        var chain = Promise.resolve();
+        variants.forEach(function(canvas, idx){
+          chain = chain.then(function(){
+            var mergedSoFar = mergeKtpResults(results);
+            // Berhenti dini bila semua field sudah terbaca.
+            if (results.length && lengkap(mergedSoFar)) return null;
+            // Tahap crop NIK hanya bila NIK belum terbaca.
+            if (idx === variants.length - 1 && mergedSoFar.nik) return null;
+            passNo = idx + 1;
+            setKtpStatus("Membaca foto KTP tahap " + passNo + " dari maks. " + passTotal + "… 0%");
+            var params = idx === variants.length - 1
+              ? { tessedit_pageseg_mode: "11", tessedit_char_whitelist: "0123456789" }
+              : { tessedit_pageseg_mode: "6", preserve_interword_spaces: "1", tessedit_char_whitelist: "" };
+            return worker.setParameters(params)
+              .then(function(){ return worker.recognize(canvas); })
+              .then(function(result){ results.push(parseKtpText(result.data.text)); })
+              .catch(function(){ /* tahap gagal, lanjut tahap berikutnya */ });
+          });
+        });
+        return chain.then(function(){
+          return worker.terminate().then(function(){ return results; });
         });
       });
-      return chain.then(function(){ return results; });
     }).then(function(results){
       var parsed = mergeKtpResults(results);
       var filled = applyKtpResult(parsed);
