@@ -1297,6 +1297,7 @@
 
 
 
+
   /* ---------- OCR Foto KTP di browser (Tesseract.js) ---------- */
   function titleCaseKtp(s){
     return s.toLowerCase().replace(/\b[a-z]/g, function(c){ return c.toUpperCase(); });
@@ -1320,24 +1321,8 @@
     var upper = lines.map(function(l){ return l.toUpperCase(); });
     var out = {};
 
-    // NIK: cari kandidat 16 digit, toleran huruf mirip angka (O,I,l,S,B)
-    var digitText = text.replace(/[OoQ]/g, "0").replace(/[Il|]/g, "1")
-      .replace(/S/g, "5").replace(/B/g, "8");
-    var candidates = digitText.match(/(?:\d[\s.\-]?){15}\d/g) || [];
-    for (var c = 0; c < candidates.length; c++){
-      var cand = candidates[c].replace(/\D/g, "");
-      if (validNikKtp(cand)){ out.nik = cand; break; }
-    }
-    if (!out.nik){
-      // Cadangan: baris berlabel NIK, ambil semua digitnya
-      for (var n = 0; n < upper.length; n++){
-        if (/NIK/.test(upper[n])){
-          var d = upper[n].replace(/[OoQ]/g, "0").replace(/[Il|]/g, "1").replace(/\D/g, "");
-          if (d.length >= 16 && validNikKtp(d.substr(0, 16))) out.nik = d.substr(0, 16);
-          break;
-        }
-      }
-    }
+    // NIK dicari setelah tanggal lahir terbaca (lihat di bawah) agar bisa
+    // dicocokkan dengan segmen DDMMYY pada NIK.
 
     function valueAfter(labelRe, stripRe){
       for (var i = 0; i < upper.length; i++){
@@ -1399,6 +1384,41 @@
         out.tglDariNik = true;
       }
     }
+
+    // NIK: kandidat 16 digit dinilai skornya. Toleran huruf mirip angka
+    // (O,I,l,S,B), digit berlebih/kurang, dan dicocokkan ke tanggal lahir.
+    (function(){
+      var digitText = text.replace(/[OoQ]/g, "0").replace(/[Il|]/g, "1")
+        .replace(/S/g, "5").replace(/B/g, "8");
+      var runs = digitText.match(/\d[\d\s.\-]{10,}\d/g) || [];
+      var tglSeg = "";
+      if (out.tgl && !out.tglDariNik){
+        var tp = out.tgl.split("-");
+        tglSeg = tp[0] + tp[1] + tp[2].substr(2, 2);
+      }
+      var best = "", bestScore = 0;
+      function scoreNik(cand){
+        if (!/^\d{16}$/.test(cand)) return 0;
+        var score = 0;
+        if (validNikKtp(cand)) score += 3;
+        var seg = cand.substr(6, 6);
+        if (tglSeg && seg === tglSeg) score += 6;
+        else if (tglSeg){
+          var ddAlt = String(parseInt(tglSeg.substr(0, 2), 10) + 40);
+          if (seg === ddAlt + tglSeg.substr(2)) score += 6;
+        }
+        return score;
+      }
+      runs.forEach(function(run){
+        var d = run.replace(/\D/g, "");
+        for (var i = 0; i + 16 <= d.length; i++){
+          var cand = d.substr(i, 16);
+          var sc = scoreNik(cand);
+          if (sc > bestScore){ bestScore = sc; best = cand; }
+        }
+      });
+      if (best && bestScore >= 3) out.nik = best;
+    })();
 
     var joined = upper.join(" ");
     if (/PEREMPUAN|WANITA/.test(joined)) out.jk = "Wanita";
@@ -1537,8 +1557,12 @@
           cpx[k] = cpx[k + 1] = cpx[k + 2] = cg;
         }
         gctx.putImageData(cdata, 0, 0);
+        var cropH = Math.round(h * 0.45);
+        var crop = document.createElement("canvas");
+        crop.width = w; crop.height = cropH;
+        crop.getContext("2d").drawImage(bin, 0, 0, w, cropH, 0, 0, w, cropH);
         URL.revokeObjectURL(url);
-        resolve([gray, bin, orig]);
+        resolve([gray, bin, orig, crop]);
       };
       img.onerror = function(){ URL.revokeObjectURL(url); reject(new Error("foto tidak bisa dibuka")); };
       img.src = url;
@@ -1571,7 +1595,7 @@
     btn.disabled = true;
     btn.textContent = "⏳ Membaca foto KTP…";
     setKtpStatus("Menyiapkan pembaca KTP… pertama kali perlu internet untuk memuat mesin OCR.");
-    var passNo = 0, passTotal = 3;
+    var passNo = 0, passTotal = 4;
     var opts = {
       workerPath: "https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js",
       corePath: "https://unpkg.com/tesseract.js-core@5.1.1",
@@ -1593,8 +1617,16 @@
         chain = chain.then(function(){
           passNo = idx + 1;
           setKtpStatus("Membaca foto KTP tahap " + passNo + " dari " + passTotal + "… 0%");
-          return Tesseract.recognize(canvas, "ind+eng", opts)
-            .catch(function(){ return Tesseract.recognize(canvas, "eng", opts); })
+          var passOpts = opts;
+          if (idx === variants.length - 1){
+            // Tahap terakhir khusus NIK: hanya digit, area atas kartu
+            passOpts = Object.assign({}, opts, {
+              tessedit_pageseg_mode: "11",
+              tessedit_char_whitelist: "0123456789"
+            });
+          }
+          return Tesseract.recognize(canvas, "ind+eng", passOpts)
+            .catch(function(){ return Tesseract.recognize(canvas, "eng", passOpts); })
             .then(function(result){ results.push(parseKtpText(result.data.text)); })
             .catch(function(){ /* tahap gagal, lanjut tahap berikutnya */ });
         });
