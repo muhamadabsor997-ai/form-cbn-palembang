@@ -114,7 +114,9 @@
     box-shadow:0 6px 24px rgba(18,41,62,.13);background:#fff;line-height:0}
   canvas.sheetcv{width:100%;height:auto;display:block}
 
-  .tabs{display:none;gap:8px;margin-top:16px}
+  .tabs{display:flex;gap:8px;margin-top:16px}
+  .col-prospect{max-width:640px;margin:20px auto 0}
+  .hide{display:none !important}
   .tabs button{flex:1;min-height:48px;border-radius:14px;border:1.5px solid var(--line);background:#fff;
     font-weight:800;font-size:15px;font-family:inherit;color:var(--ink);cursor:pointer}
   .tabs button.on{background:var(--blue);border-color:var(--blue);color:#fff}
@@ -164,6 +166,7 @@
   <div class="tabs" role="tablist">
     <button id="tabInput" class="on" type="button">✏️ Isi Data</button>
     <button id="tabSheet" type="button">📄 Lembar Form (1)</button>
+    <button id="tabProspect" type="button">🎯 Data Prospect SO</button>
   </div>
 
   <div class="layout">
@@ -377,6 +380,32 @@
       <div class="sheet-wrap"><canvas class="sheetcv" id="sheet1" width="1241" height="1754"></canvas></div>
       <p class="sheet-note">Lembar di atas adalah formulir resmi pendaftaran CBN (dari PDF resmi) dan terisi otomatis dari data yang Anda ketik. Unduh Form Desk untuk menyimpan lembar formulir pendaftaran, atau kirim langsung ke WhatsApp sales.</p>
     </div>
+  </div>
+
+  <div class="col-prospect hide" id="colProspect">
+    <section class="card">
+      <h2><span class="num">🎯</span> Data Prospect SO</h2>
+      <p class="sub">Isi data prospect di sini, lalu tekan simpan. Data otomatis masuk khusus ke sheet <b>Prospect SO Daily</b> di laporan Daily Update Saya.</p>
+
+      <label class="flabel" for="pNama">Nama <span class="req">*</span></label>
+      <input type="text" id="pNama" placeholder="Nama prospect" autocomplete="off" />
+      <div class="err" data-err="pNama">Nama wajib diisi.</div>
+
+      <label class="flabel" for="pAlamat">Alamat <span class="req">*</span></label>
+      <textarea id="pAlamat" placeholder="Alamat lengkap prospect"></textarea>
+      <div class="err" data-err="pAlamat">Alamat wajib diisi.</div>
+
+      <label class="flabel" for="pHp">No HP <span class="req">*</span></label>
+      <input type="tel" id="pHp" inputmode="tel" placeholder="08xxxxxxxxxx" autocomplete="off" />
+      <div class="err" data-err="pHp">No HP belum benar (9–15 digit).</div>
+
+      <label class="flabel" for="pKet">Ket</label>
+      <input type="text" id="pKet" placeholder="cth: Fiber 100" autocomplete="off" />
+
+      <button type="button" class="btn green block" id="btnSaveProspect" style="margin-top:18px">💾 Simpan ke Prospect SO Daily</button>
+      <p class="hint" id="prospectStatus" style="margin:8px 0 0">Data hanya tersimpan bila tombol simpan ditekan.</p>
+      <button type="button" class="btn ghost block" id="btnClearProspect" style="margin-top:10px">🗑️ Kosongkan</button>
+    </section>
   </div>
 </div>
 
@@ -991,7 +1020,7 @@
   }
 
   /* ---------- Simpan ke Daily Update Saya (Google Drive) ---------- */
-  var DRIVE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzPAcWtUaIGsGR-5XYh3fom78yH7wKKOv3pBWL7rfLELaVawX7Vgzqho7PTfL7m2TmjRA/exec";
+  var DRIVE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxunNj9FcZPjCOa4Q_dFBjspu_mZYmXYAsVfRj975We6JrKGtD8_1cXcCFNC5R27ymlIg/exec";
   var DRIVE_TOKEN = "cbn-xw3JcXZM6Ztyhl3emlHmnHqV_EMCAe05";
   var driveSubmissionId = "";
   var driveSavedHash = "";
@@ -1090,6 +1119,79 @@
   }
   $("btnSaveDrive").addEventListener("click", saveToDrive);
 
+  /* ---------- Data Prospect SO -> sheet Prospect SO Daily ---------- */
+  var prospectSubmissionId = "";
+  var prospectSavedHash = "";
+  function saveProspect(){
+    var nama = val("pNama"), alamat = val("pAlamat"), hp = val("pHp"), ket = val("pKet");
+    var checks = {
+      pNama: !!nama,
+      pAlamat: !!alamat,
+      pHp: /^\d{9,15}$/.test(hp.replace(/[\s+\-]/g, ""))
+    };
+    var firstBad = null;
+    Object.keys(checks).forEach(function(k){
+      var e = document.querySelector('[data-err="' + k + '"]');
+      if (e) e.style.display = checks[k] ? "none" : "block";
+      if (!checks[k] && !firstBad) firstBad = k;
+    });
+    if (firstBad){
+      toast("Data prospect belum lengkap.");
+      $(firstBad).focus();
+      return;
+    }
+    var payload = {
+      token: DRIVE_TOKEN, type: "prospect",
+      nama: nama, alamat: alamat, noHp: hp, ket: ket
+    };
+    var hash = JSON.stringify(payload);
+    var status = $("prospectStatus");
+    var btn = $("btnSaveProspect");
+    if (hash === prospectSavedHash){
+      toast("Data prospect ini sudah tersimpan.");
+      status.textContent = "✅ Data prospect ini sudah tersimpan di Prospect SO Daily. Ubah data dulu bila ingin menyimpan data baru.";
+      return;
+    }
+    if (!prospectSubmissionId || prospectSavedHash) prospectSubmissionId = newSubmissionId();
+    payload.submissionId = prospectSubmissionId;
+    btn.disabled = true;
+    btn.textContent = "⏳ Menyimpan ke Prospect SO Daily…";
+    status.textContent = "Mengirim data prospect ke Daily Update Saya…";
+    fetch(DRIVE_SCRIPT_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    }).then(function(r){ return r.json(); }).then(function(out){
+      if (out && out.ok){
+        prospectSavedHash = hash;
+        btn.textContent = "✅ Tersimpan di Prospect SO Daily";
+        status.textContent = out.duplicate
+          ? "✅ Data prospect ini sudah ada di Prospect SO Daily (tidak diduplikat)."
+          : "✅ Berhasil tersimpan ke Prospect SO Daily" + (out.nomor ? " (total prospect sekarang " + out.nomor + ")." : ".");
+        toast("Prospect tersimpan.");
+      } else {
+        btn.textContent = "💾 Simpan ke Prospect SO Daily";
+        status.textContent = "❌ Gagal menyimpan: " + ((out && out.error) || "respons tidak dikenal") + " — coba tekan lagi.";
+        toast("Gagal menyimpan prospect, coba lagi.");
+      }
+    }).catch(function(){
+      btn.textContent = "💾 Simpan ke Prospect SO Daily";
+      status.textContent = "❌ Gagal terhubung ke server laporan. Periksa internet lalu tekan lagi — data tidak akan dobel.";
+      toast("Gagal menyimpan prospect, coba lagi.");
+    }).finally(function(){ btn.disabled = false; });
+  }
+  $("btnSaveProspect").addEventListener("click", saveProspect);
+  $("btnClearProspect").addEventListener("click", function(){
+    ["pNama","pAlamat","pHp","pKet"].forEach(function(id){ $(id).value = ""; });
+    document.querySelectorAll('#colProspect .err').forEach(function(e){ e.style.display = "none"; });
+    prospectSubmissionId = ""; prospectSavedHash = "";
+    $("btnSaveProspect").textContent = "💾 Simpan ke Prospect SO Daily";
+    $("prospectStatus").textContent = "Data hanya tersimpan bila tombol simpan ditekan.";
+    toast("Form prospect dikosongkan.");
+  });
+
+
+
   $("btnCopy1").addEventListener("click", copyDesc);
   $("btnCopy2").addEventListener("click", copyDesc);
 
@@ -1185,28 +1287,35 @@
   });
 
   /* ---------- Tab HP + bottom bar ---------- */
-  var colForm = $("colForm"), colSheet = $("colSheet");
+  var colForm = $("colForm"), colSheet = $("colSheet"), colProspect = $("colProspect");
+  var layoutEl = document.querySelector(".layout");
+  var currentPanel = "input";
   function showPanel(which){
-    if (window.innerWidth > 1020){
-      colForm.classList.remove("hide"); colSheet.classList.remove("hide");
-      return;
+    currentPanel = which;
+    var prospect = which === "prospect";
+    if (layoutEl) layoutEl.classList.toggle("hide", prospect);
+    colProspect.classList.toggle("hide", !prospect);
+    if (!prospect){
+      if (window.innerWidth > 1020){
+        colForm.classList.remove("hide"); colSheet.classList.remove("hide");
+      } else {
+        colForm.classList.toggle("hide", which !== "input");
+        colSheet.classList.toggle("hide", which !== "sheet");
+      }
     }
-    colForm.classList.toggle("hide", which !== "input");
-    colSheet.classList.toggle("hide", which !== "sheet");
     $("tabInput").classList.toggle("on", which === "input");
     $("tabSheet").classList.toggle("on", which === "sheet");
+    $("tabProspect").classList.toggle("on", prospect);
     $("btnToggleSheet").textContent = which === "sheet" ? "✏️ Isi Data" : "📄 Lihat Lembar";
   }
   $("tabInput").addEventListener("click", function(){ showPanel("input"); window.scrollTo({ top: 0, behavior: "smooth" }); });
   $("tabSheet").addEventListener("click", function(){ showPanel("sheet"); window.scrollTo({ top: 0, behavior: "smooth" }); });
+  $("tabProspect").addEventListener("click", function(){ showPanel("prospect"); window.scrollTo({ top: 0, behavior: "smooth" }); });
   $("btnToggleSheet").addEventListener("click", function(){
-    showPanel(colSheet.classList.contains("hide") ? "sheet" : "input");
+    showPanel(currentPanel === "sheet" ? "input" : "sheet");
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
-  window.addEventListener("resize", function(){
-    if (window.innerWidth > 1020){ colForm.classList.remove("hide"); colSheet.classList.remove("hide"); }
-    else showPanel(colSheet.classList.contains("hide") ? "input" : "sheet");
-  });
+  window.addEventListener("resize", function(){ showPanel(currentPanel); });
   window.addEventListener("scroll", function(){
     $("bottombar").classList.toggle("show", window.scrollY > 260);
   }, { passive: true });
