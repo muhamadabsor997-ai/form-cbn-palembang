@@ -121,6 +121,8 @@
     font-weight:800;font-size:15px;font-family:inherit;color:var(--ink);cursor:pointer}
   .tabs button.on{background:var(--blue);border-color:var(--blue);color:#fff}
   .note{font-size:12.5px;color:var(--muted);line-height:1.55}
+  .ocr-filled{border-color:#e8a13a !important;background:#fff8ec !important}
+  #ktpPreview{max-width:100%;max-height:220px;border-radius:10px;border:1px solid var(--line);display:none;margin-top:10px}
   .bottombar{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#fff;border-top:1px solid var(--line);
     display:none;gap:10px;padding:10px 14px calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
     box-shadow:0 -4px 18px rgba(18,41,62,.08)}
@@ -175,6 +177,13 @@
       <section class="card">
         <h2><span class="num">1</span> Data Pelanggan</h2>
         <p class="sub">Sesuai KTP yang masih berlaku. Siapkan juga foto KTP untuk dikirim ke sales.</p>
+      <label class="flabel" for="ktpFile">Upload foto KTP — isi otomatis</label>
+      <input type="file" id="ktpFile" accept="image/*" style="display:none" />
+      <button type="button" class="btn block" id="btnKtp">📷 Upload Foto KTP</button>
+      <img id="ktpPreview" alt="Foto KTP" />
+      <p class="hint" id="ktpStatus" style="margin:8px 0 0">Foto dibaca langsung di HP Anda dan <b>tidak dikirim ke server</b>. Hasilnya mengisi data di bawah dan tetap bisa diubah manual. Pakai foto yang terang, lurus, dan tidak blur.</p>
+      <button type="button" class="btn ghost block" id="btnKtpClear" style="margin-top:10px;display:none">🗑️ Hapus Foto KTP</button>
+
 
         <label class="flabel" for="fNama">Nama lengkap <span class="req">*</span></label>
         <input type="text" id="fNama" placeholder="Nama sesuai KTP" autocomplete="off" />
@@ -1284,6 +1293,215 @@
     render();
     toast("Form dikosongkan.");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+
+  /* ---------- OCR Foto KTP di browser (Tesseract.js) ---------- */
+  function titleCaseKtp(s){
+    return s.toLowerCase().replace(/\b[a-z]/g, function(c){ return c.toUpperCase(); });
+  }
+  function cleanKtpValue(s){
+    return String(s || "").replace(/^[\s:;|]+/, "").replace(/[\s:;|]+$/, "").trim();
+  }
+  function parseKtpText(raw){
+    var text = String(raw || "").replace(/\r/g, "\n");
+    var lines = text.split("\n").map(function(l){ return l.replace(/\s+/g, " ").trim(); })
+      .filter(function(l){ return l.length > 1; });
+    var upper = lines.map(function(l){ return l.toUpperCase(); });
+    var out = {};
+
+    // NIK: 16 digit berurutan (boleh terpisah spasi/titik/strip)
+    var nikMatch = text.replace(/[Oo]/g, "0").match(/(?:\d[\s.\-]?){15}\d/);
+    if (nikMatch){
+      var nik = nikMatch[0].replace(/\D/g, "");
+      if (nik.length === 16) out.nik = nik;
+    }
+
+    function valueAfter(labelRe, stripRe){
+      for (var i = 0; i < upper.length; i++){
+        if (labelRe.test(upper[i])){
+          var rest = lines[i];
+          if (stripRe) rest = rest.replace(stripRe, "");
+          rest = cleanKtpValue(rest.replace(/^[^:]*:/, function(m){
+            return m.indexOf(":") >= 0 && m.length < 30 ? "" : m;
+          }));
+          if (rest && !labelRe.test(rest.toUpperCase()) && rest.length > 2) return rest;
+          if (i + 1 < lines.length) return cleanKtpValue(lines[i + 1]);
+        }
+      }
+      return "";
+    }
+
+    var nama = valueAfter(/\bNAMA\b/, /^\s*NAMA\b/i);
+    nama = nama.replace(/[^A-Za-z .']/g, " ").replace(/\s+/g, " ").trim();
+    if (nama.length >= 3) out.nama = titleCaseKtp(nama);
+
+    // Tempat & tanggal lahir: KOTA, DD-MM-YYYY
+    var ttlRe = /([A-Za-z .]{3,30})[, ]+(\d{2})[-.\/](\d{2})[-.\/](\d{4})/;
+    for (var j = 0; j < lines.length; j++){
+      var m = lines[j].match(ttlRe);
+      if (m && !/BERLAKU|HINGGA/.test(upper[j])){
+        var tempat = m[1].replace(/.*(?:LAHIR|:)/i, "").trim();
+        if (tempat.length >= 3) out.tempat = titleCaseKtp(tempat);
+        out.tgl = m[2] + "-" + m[3] + "-" + m[4];
+        break;
+      }
+    }
+    if (!out.tgl && out.nik){
+      // Cadangan dari NIK: digit 7-12 = DDMMYY (perempuan hari +40)
+      var dd = parseInt(out.nik.substr(6, 2), 10);
+      if (dd > 40) dd -= 40;
+      var mm = out.nik.substr(8, 2), yy = parseInt(out.nik.substr(10, 2), 10);
+      var nowY = new Date().getFullYear() % 100;
+      var yyyy = (yy <= nowY ? 2000 : 1900) + yy;
+      if (dd >= 1 && dd <= 31 && parseInt(mm, 10) >= 1 && parseInt(mm, 10) <= 12){
+        out.tgl = (dd < 10 ? "0" : "") + dd + "-" + mm + "-" + yyyy;
+        out.tglDariNik = true;
+      }
+    }
+
+    var joined = upper.join(" ");
+    if (/PEREMPUAN|WANITA/.test(joined)) out.jk = "Wanita";
+    else if (/LAKI/.test(joined)) out.jk = "Pria";
+    else if (out.nik && parseInt(out.nik.substr(6, 2), 10) > 40) out.jk = "Wanita";
+
+    var alamat = valueAfter(/\bALAMAT\b/, /^\s*ALAMAT\b/i);
+    var rtrw = valueAfter(/RT\s*[\/]?\s*RW/, /^\s*RT\s*[\/]?\s*RW/i);
+    var kel = valueAfter(/KEL\s*[\/]?\s*DESA|KELURAHAN/, /^\s*(KEL\s*[\/]?\s*DESA|KELURAHAN)\b/i);
+    var kec = valueAfter(/KECAMATAN/, /^\s*KECAMATAN\b/i);
+    var parts = [];
+    if (alamat && !/^(RT|RW|KEL|KEC)/i.test(alamat)) parts.push(titleCaseKtp(alamat.replace(/[^A-Za-z0-9 .,\/-]/g, " ").replace(/\s+/g, " ").trim()));
+    if (rtrw && /\d/.test(rtrw)) parts.push("RT/RW " + rtrw.replace(/[^0-9\/]/g, ""));
+    if (kel) parts.push("Kel. " + titleCaseKtp(kel.replace(/[^A-Za-z .]/g, " ").trim()));
+    if (kec) parts.push("Kec. " + titleCaseKtp(kec.replace(/[^A-Za-z .]/g, " ").trim()));
+    if (parts.length) out.alamat = parts.filter(Boolean).join(", ");
+
+    return out;
+  }
+
+  var ktpObjectUrl = null;
+  function setKtpStatus(msg){ $("ktpStatus").innerHTML = msg; }
+  function markOcrFilled(id){
+    var el = $(id);
+    el.classList.add("ocr-filled");
+    el.addEventListener("input", function(){ el.classList.remove("ocr-filled"); }, { once: true });
+  }
+  function loadTesseract(){
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    return new Promise(function(resolve, reject){
+      var s = document.createElement("script");
+      s.src = "https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js";
+      s.onload = function(){ resolve(window.Tesseract); };
+      s.onerror = function(){ reject(new Error("gagal memuat OCR")); };
+      document.head.appendChild(s);
+    });
+  }
+  function preprocessKtp(file){
+    return new Promise(function(resolve, reject){
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function(){
+        var scale = Math.min(1, 1800 / img.naturalWidth);
+        var w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
+        var cv = document.createElement("canvas");
+        cv.width = w; cv.height = h;
+        var ctx = cv.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        var data = ctx.getImageData(0, 0, w, h), px = data.data;
+        for (var i = 0; i < px.length; i += 4){
+          var g = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+          g = Math.max(0, Math.min(255, (g - 128) * 1.35 + 128));
+          px[i] = px[i + 1] = px[i + 2] = g;
+        }
+        ctx.putImageData(data, 0, 0);
+        URL.revokeObjectURL(url);
+        resolve(cv);
+      };
+      img.onerror = function(){ URL.revokeObjectURL(url); reject(new Error("foto tidak bisa dibuka")); };
+      img.src = url;
+    });
+  }
+  function applyKtpResult(r){
+    var filled = [];
+    function fill(id, value, label){
+      if (!value) return;
+      $(id).value = value;
+      markOcrFilled(id);
+      filled.push(label);
+    }
+    fill("fNama", r.nama, "Nama");
+    fill("fTempat", r.tempat, "Tempat lahir");
+    fill("fTgl", r.tgl, "Tanggal lahir" + (r.tglDariNik ? " (dari NIK)" : ""));
+    fill("fNik", r.nik, "NIK");
+    if (r.jk){
+      document.querySelectorAll('input[name="jk"]').forEach(function(el){ el.checked = el.value === r.jk; });
+      filled.push("Jenis kelamin");
+    }
+    if (r.alamat && !val("fAlamat")){
+      fill("fAlamat", r.alamat, "Alamat (dari KTP)");
+    }
+    render();
+    return filled;
+  }
+  function runKtpOcr(file){
+    var btn = $("btnKtp");
+    btn.disabled = true;
+    btn.textContent = "⏳ Membaca foto KTP…";
+    setKtpStatus("Menyiapkan pembaca KTP… pertama kali perlu internet untuk memuat mesin OCR.");
+    var opts = {
+      workerPath: "https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js",
+      corePath: "https://unpkg.com/tesseract.js-core@5.1.1",
+      langPath: "https://tessdata.projectnaptha.com/4.0.0",
+      logger: function(m){
+        if (m.status === "recognizing text"){
+          setKtpStatus("Membaca foto KTP… " + Math.round((m.progress || 0) * 100) + "%");
+        }
+      }
+    };
+    Promise.all([loadTesseract(), preprocessKtp(file)]).then(function(res){
+      var Tesseract = res[0], canvas = res[1];
+      setKtpStatus("Membaca foto KTP… 0%");
+      return Tesseract.recognize(canvas, "ind+eng", opts)
+        .catch(function(){ return Tesseract.recognize(canvas, "eng", opts); });
+    }).then(function(result){
+      var parsed = parseKtpText(result.data.text);
+      var filled = applyKtpResult(parsed);
+      if (filled.length){
+        setKtpStatus("✅ Terbaca: <b>" + filled.join(", ") + "</b>. Field berwarna kuning hasil bacaan otomatis — <b>periksa dan betulkan bila ada yang salah</b> sebelum kirim. Alamat pemasangan sesuaikan bila berbeda dari alamat KTP.");
+        toast("Data KTP terisi otomatis, periksa lagi ya.");
+      } else {
+        setKtpStatus("⚠️ Foto belum terbaca. Coba foto ulang lebih terang, lurus, dekat, dan tidak blur — atau isi manual seperti biasa.");
+        toast("KTP belum terbaca, coba foto ulang.");
+      }
+    }).catch(function(){
+      setKtpStatus("❌ Gagal membaca foto. Periksa internet untuk memuat mesin OCR, lalu coba lagi — atau isi manual seperti biasa.");
+      toast("Gagal membaca KTP.");
+    }).finally(function(){
+      btn.disabled = false;
+      btn.textContent = "📷 Upload Foto KTP";
+    });
+  }
+  $("btnKtp").addEventListener("click", function(){ $("ktpFile").click(); });
+  $("ktpFile").addEventListener("change", function(e){
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    if (ktpObjectUrl) URL.revokeObjectURL(ktpObjectUrl);
+    ktpObjectUrl = URL.createObjectURL(file);
+    var prev = $("ktpPreview");
+    prev.src = ktpObjectUrl;
+    prev.style.display = "block";
+    $("btnKtpClear").style.display = "";
+    runKtpOcr(file);
+    e.target.value = "";
+  });
+  $("btnKtpClear").addEventListener("click", function(){
+    if (ktpObjectUrl) URL.revokeObjectURL(ktpObjectUrl);
+    ktpObjectUrl = null;
+    var prev = $("ktpPreview");
+    prev.removeAttribute("src");
+    prev.style.display = "none";
+    $("btnKtpClear").style.display = "none";
+    setKtpStatus("Foto dihapus dari halaman ini. Data yang sudah terisi tetap ada dan bisa diubah manual.");
   });
 
   /* ---------- Tab HP + bottom bar ---------- */
