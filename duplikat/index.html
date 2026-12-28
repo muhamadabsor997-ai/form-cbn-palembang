@@ -1299,6 +1299,7 @@
 
 
 
+
   /* ---------- OCR Foto KTP di browser (Tesseract.js) ---------- */
   function titleCaseKtp(s){
     return s.toLowerCase().replace(/\b[a-z]/g, function(c){ return c.toUpperCase(); });
@@ -1474,19 +1475,53 @@
   }
   function mergeKtpResults(results){
     var merged = {};
-    var keys = ["nik", "nama", "tempat", "tgl", "jk", "alamat"];
-    keys.forEach(function(key){
+    // NIK: voting per digit dari semua tahap baca, supaya satu tahap yang
+    // salah baca (mis. 6 terbaca 5) kalah oleh tahap lain yang benar.
+    var nikCands = results.map(function(r){ return r.nik; }).filter(function(n){ return n && /^\d{16}$/.test(n); });
+    if (nikCands.length === 1){
+      merged.nik = nikCands[0];
+    } else if (nikCands.length > 1){
+      var voted = "";
+      for (var pos = 0; pos < 16; pos++){
+        var counts = {};
+        nikCands.forEach(function(n){ counts[n[pos]] = (counts[n[pos]] || 0) + 1; });
+        var bestDigit = nikCands[0][pos], bestCount = 0;
+        Object.keys(counts).forEach(function(d){
+          if (counts[d] > bestCount){ bestCount = counts[d]; bestDigit = d; }
+        });
+        voted += bestDigit;
+      }
+      merged.nik = validNikKtp(voted) ? voted : nikCands[0];
+    }
+    // Nama: pilih kandidat dengan kata paling wajar (ada spasi antar kata,
+    // bukan satu kata panjang hasil gabungan, bukan sisa potongan 1-2 huruf).
+    function namaScore(n){
+      if (!n) return -1;
+      var words = n.split(" ").filter(Boolean);
+      var score = words.length * 2;
+      words.forEach(function(w){
+        if (w.length >= 3 && w.length <= 12) score += 2;
+        if (w.length > 14) score -= 4;
+        if (w.length <= 2 && words.length > 1) score -= 1;
+      });
+      return score;
+    }
+    var bestNama = "", bestNamaScore = -1;
+    results.forEach(function(r){
+      var sc = namaScore(r.nama);
+      if (sc > bestNamaScore){ bestNamaScore = sc; bestNama = r.nama; }
+    });
+    if (bestNama) merged.nama = bestNama;
+    ["tempat", "tgl", "jk", "alamat"].forEach(function(key){
       var best = "";
       results.forEach(function(r){
         var v = r[key] || "";
         if (!v) return;
-        if (key === "nik" && validNikKtp(v) && !validNikKtp(best)) best = v;
-        else if (key === "alamat" && v.length > best.length) best = v;
+        if (key === "alamat" && v.length > best.length) best = v;
         else if (!best) best = v;
       });
       if (best) merged[key] = best;
     });
-    // Tanggal dari NIK hanya dipakai bila tidak ada tanggal terbaca langsung
     var tglLangsung = results.some(function(r){ return r.tgl && !r.tglDariNik; });
     if (merged.tgl && !tglLangsung) merged.tglDariNik = true;
     return merged;
