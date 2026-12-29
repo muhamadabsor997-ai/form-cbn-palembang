@@ -990,10 +990,17 @@
 
     /* Perincian biaya */
     var valX = 862;
-    txt(x, p ? fmtNum(adv > 0 ? p.base * advancePaidMonths(adv) : p.base) : "", valX, 1052, "700 15px Arial, sans-serif", INK);
+    if (p && adv > 0){
+      /* Advance Payment: rincian seperti contoh foto, mis.
+         Bayar 9: 169.000 * 9 = 1.521.000 / 5.000 / PPN 11% / 1.693.860
+         Bayar 5: 169.000 * 5 = 845.000 / 5.000 / PPN 11% / 943.500 */
+      txt(x, fmtNum(p.base) + " * " + advancePaidMonths(adv) + " = " + fmtNum(p.base * advancePaidMonths(adv)), valX, 1052, "700 15px Arial, sans-serif", INK);
+    } else {
+      txt(x, p ? fmtNum(p.base) : "", valX, 1052, "700 15px Arial, sans-serif", INK);
+    }
     txt(x, hasTv ? "STB V3 55.000" : "", valX, 1073, "700 15px Arial, sans-serif", INK);
     txt(x, (p && adv === 0 && promo && p.disc > 0) ? "Disc " + p.disc + "%" : "", valX, 1094, "700 15px Arial, sans-serif", INK);
-    txt(x, p ? "Admin 5.000" : "", valX, 1155, "700 15px Arial, sans-serif", INK);
+    txt(x, p ? (adv > 0 ? "5.000" : "Admin 5.000") : "", valX, 1155, "700 15px Arial, sans-serif", INK);
     if (p) txt(x, "PPN 11%", valX, 1176, "700 15px Arial, sans-serif", INK);
     txt(x, p ? fmtNum(adv > 0 ? calcAdvanceTotal(p, adv) : calcTotal(p, promo, hasTv)) : "", valX, 1205, "800 20px Arial, sans-serif", INK);
 
