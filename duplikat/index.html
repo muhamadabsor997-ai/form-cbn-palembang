@@ -311,22 +311,9 @@
         <input type="text" id="fSales" placeholder="Diisi sales" />
       </section>
 
-      <section class="card">
-        <h2><span class="num">6</span> Tanda Tangan Pelanggan</h2>
-        <p class="sub">Gambar tanda tangan pelanggan (user) pakai jari di kotaknya untuk formulir resmi CBN.</p>
-        <label class="flabel">Tanda tangan pelanggan (user)</label>
-        <canvas class="sig" id="sigCust" width="880" height="340"></canvas>
-        <div class="sig-actions">
-          <span class="hint">Tampil kecil dengan goresan lebih tipis di formulir resmi, di atas garis tanda tangan pelanggan tanpa menimpa tanggal.</span>
-          <button type="button" class="btn ghost small" id="clearSigCust">Hapus</button>
-        </div>
-        <label class="flabel" for="fTglSetuju">Tanggal tanda tangan</label>
-        <input type="date" id="fTglSetuju" />
-        <div class="hint">Otomatis hari ini dan tampil pada formulir resmi CBN.</div>
-      </section>
 
       <section class="card">
-        <h2><span class="num">7</span> Promo Name</h2>
+        <h2><span class="num">6</span> Promo Name</h2>
         <p class="sub">Pilih nama promo — otomatis tertulis tebal di baris “Notes” pada lembar formulir, di bawah Jadwal Pemasangan, seperti pada contoh foto.</p>
         <label class="flabel">Nama promo</label>
         <div class="radio-col">
@@ -340,7 +327,7 @@
       </section>
 
       <section class="card">
-        <h2><span class="num">8</span> Tanda Tangan Sales SPV</h2>
+        <h2><span class="num">7</span> Tanda Tangan Sales SPV</h2>
         <p class="sub">Gambar tanda tangan sales SPV (supervisor) pakai jari di kotaknya — hasilnya langsung pas di kolom “Tanda tangan sales SPV” di lembar form.</p>
         <label class="flabel">Tanda tangan sales SPV</label>
         <canvas class="sig" id="sigSpv" width="880" height="340"></canvas>
@@ -353,7 +340,7 @@
       </section>
 
       <section class="card">
-        <h2><span class="num">9</span> Deskripsi</h2>
+        <h2><span class="num">8</span> Deskripsi</h2>
         <p class="sub">Nama, tanggal lahir, NIK, alamat, status kepemilikan, nomor HP, email, paket, Promo Name, Home ID, dan CAE otomatis dari data di atas. Susunannya terbentuk di pratinjau bawah dan dipakai persis untuk teks salinan + WhatsApp.</p>
         <label class="flabel">Deskripsi (pratinjau)</label>
         <pre class="desc" id="descPreview"></pre>
@@ -786,10 +773,8 @@
     };
   }
   var sigSales = setupSig("sigSales", "sales");
-  var sigCust = setupSig("sigCust", "cust");
   var sigSpv = setupSig("sigSpv", "spv");
   $("clearSigSales").addEventListener("click", function(){ sigSales.clear(); toast("Tanda tangan sales dihapus."); });
-  $("clearSigCust").addEventListener("click", function(){ sigCust.clear(); toast("Tanda tangan pelanggan dihapus."); });
   $("clearSigSpv").addEventListener("click", function(){ sigSpv.clear(); toast("Tanda tangan sales SPV dihapus."); });
 
 
@@ -1005,8 +990,7 @@
     txt(x, p ? fmtNum(adv > 0 ? calcAdvanceTotal(p, adv) : calcTotal(p, promo, hasTv)) : "", valX, 1205, "800 20px Arial, sans-serif", INK);
 
     /* Tanggal + tanda tangan */
-    txt(x, fmtDateLong(val("fTglSetuju")), 152, 1605, "700 16px Arial, sans-serif", INK);
-    drawSig(x, sigImgs.cust, 153, 1660, 230, 88);
+    txt(x, fmtDateLong(todayISO()), 152, 1605, "700 16px Arial, sans-serif", INK);
     drawSig(x, sigImgs.sales, 532, 1660, 230, 88);
     drawSig(x, sigImgs.spv, 892, 1660, 230, 88);
     if (val("fNama")) txt(x, val("fNama").toUpperCase(), 153, 1688, "italic 700 14px Arial, sans-serif", INK, "center");
@@ -1282,19 +1266,18 @@
     } else fail();
   });
 
-  var TEXT_FIELDS = ["fNama","fTempat","fTgl","fNik","fTelpRumah","fHp","fAlamat","fEmail","fHid","fAddonLain","fSales","fSpv","fTglSetuju"];
+  var TEXT_FIELDS = ["fNama","fTempat","fTgl","fNik","fTelpRumah","fHp","fAlamat","fEmail","fHid","fAddonLain","fSales","fSpv"];
   $("btnReset").addEventListener("click", function(){ $("resetModal").classList.add("open"); });
   $("resetCancel").addEventListener("click", function(){ $("resetModal").classList.remove("open"); });
   $("resetModal").addEventListener("click", function(e){ if (e.target === this) this.classList.remove("open"); });
   $("resetConfirm").addEventListener("click", function(){
     TEXT_FIELDS.forEach(function(id){ $(id).value = ""; });
-    $("fTglSetuju").value = todayISO();
     setRadio("jk", "__none__"); setRadio("status", "__none__");
     setRadio("layanan", "CBN Fiber"); setRadio("harga", "Promo"); setRadio("advance", "0"); setRadio("promo", "");
     buildSpeedCards(); setRadio("paket", "20");
     document.querySelectorAll(".addon").forEach(function(c, i){ c.checked = (i === 0); });
     $("fStb").checked = false;
-    sigSales.clear(); sigCust.clear(); sigSpv.clear();
+    sigSales.clear(); sigSpv.clear();
     document.querySelectorAll(".err").forEach(function(e){ e.style.display = "none"; });
     $("resetModal").classList.remove("open");
     render();
@@ -1835,7 +1818,6 @@
 
   /* ---------- Init: selalu kosong/default setiap dibuka ---------- */
   TEXT_FIELDS.forEach(function(id){ if ($(id)) $(id).value = ""; });
-  $("fTglSetuju").value = todayISO();
   setRadio("jk", "__none__"); setRadio("status", "__none__");
   setRadio("layanan", "CBN Fiber"); setRadio("harga", "Promo"); setRadio("advance", "0"); setRadio("promo", "");
   buildSpeedCards(); setRadio("paket", speedList()[0]);
